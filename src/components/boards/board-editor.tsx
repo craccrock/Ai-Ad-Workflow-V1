@@ -195,7 +195,27 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
     },
     [avatarModel, avatarResolution],
   );
-  const avatarDurationOf = useCallback((c: Pick<AvatarChunk, "vo" | "duration">) => (c.duration && avatarDurations.includes(c.duration) ? c.duration : avatarDurationFor(c.vo, avatarDurations)), [avatarDurations]);
+  /** The model a chunk runs on: its own pick when it has one, else the board's avatar model. */
+  const chunkModel = useCallback((c: Pick<AvatarChunk, "model">) => (c.model ? (avatarModels.find((m) => m.id === c.model) ?? avatarModel) : avatarModel), [avatarModel]);
+  const modelClipCost = useCallback(
+    (m: typeof avatarModel, duration: number) => {
+      try {
+        const res = m.options.resolutions ? (avatarResolution && m.options.resolutions.includes(avatarResolution) ? avatarResolution : (m.options.defaultResolution ?? m.options.resolutions[0])) : undefined;
+        return estimateCost(m, { prompt: "x", image_urls: [], reference_image_urls: [], reference_video_urls: [], reference_audio_urls: [], elements: [], settings: {}, duration, resolution: res, generate_audio: true }, 1).perGeneration;
+      } catch {
+        return null;
+      }
+    },
+    [avatarResolution],
+  );
+  const avatarDurationOf = useCallback(
+    (c: Pick<AvatarChunk, "vo" | "duration" | "model">) => {
+      const ds = chunkModel(c).options.durations ?? avatarDurations;
+      return c.duration && ds.includes(c.duration) ? c.duration : avatarDurationFor(c.vo, ds);
+    },
+    [avatarDurations, chunkModel],
+  );
+  const chunkClipCost = useCallback((c: Pick<AvatarChunk, "vo" | "duration" | "model">) => modelClipCost(chunkModel(c), avatarDurationOf(c)), [modelClipCost, chunkModel, avatarDurationOf]);
 
   const perImage = useMemo(() => {
     try {
@@ -576,7 +596,7 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
     async (list: AvatarChunk[]) => {
       setChunkSave("saving");
       try {
-        await api(`/api/boards/${initial.id}/avatar/chunks`, { method: "PUT", json: { chunks: list.map((c) => ({ id: c.id, vo: c.vo, duration: c.duration, video_prompt: c.video_prompt })) } });
+        await api(`/api/boards/${initial.id}/avatar/chunks`, { method: "PUT", json: { chunks: list.map((c) => ({ id: c.id, vo: c.vo, duration: c.duration, video_prompt: c.video_prompt, model: c.model ?? null })) } });
         setChunkSave("saved");
       } catch (e) {
         setChunkSave("dirty");
@@ -682,7 +702,7 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
     if (!avatarReady) return toast.error("Add an avatar still first");
     const targets = list.filter((c) => (c.video_prompt?.trim().length ?? 0) >= MIN_AVATAR_PROMPT_CHARS && (mode === "all" || !(c.generation_id && gens[c.generation_id]?.status === "completed")));
     if (!targets.length) return toast("Nothing to generate", { description: mode === "missing" ? "Every chunk with a prompt already has a clip." : "No chunks have an avatar prompt yet." });
-    const costs = targets.map((c) => avatarClipCost(avatarDurationOf(c)));
+    const costs = targets.map((c) => chunkClipCost(c));
     const cost = costs.every((c) => c != null) ? costs.reduce((s, c) => s + (c ?? 0), 0) : null;
     if (!window.confirm(`Generate ${targets.length} talking-head clip${targets.length === 1 ? "" : "s"} with ${avatarModel.name}${cost != null ? ` for about ${formatUsd(cost)}` : ""}, ${concurrency} at a time?`)) return;
     stopRef.current = false;
@@ -828,7 +848,7 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
   const avatarClipCount = chunks.filter((c) => c.generation_id && gens[c.generation_id]?.status === "completed").length;
   const avatarTotalSeconds = chunks.reduce((s, c) => s + avatarDurationOf(c), 0);
   const avatarTotalCost = (() => {
-    const costs = chunks.map((c) => avatarClipCost(avatarDurationOf(c)));
+    const costs = chunks.map((c) => chunkClipCost(c));
     return costs.length && costs.every((c) => c != null) ? costs.reduce((s, c) => s + (c ?? 0), 0) : null;
   })();
 
@@ -1093,7 +1113,10 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
                   <AvatarCard
                     chunk={chunk}
                     index={index}
-                    model={avatarModel}
+                    model={chunkModel(chunk)}
+                    boardModel={avatarModel}
+                    models={avatarModels}
+                    clipCost={modelClipCost}
                     generation={chunk.generation_id ? (gens[chunk.generation_id] ?? null) : null}
                     animating={animating.has(chunk.id)}
                     avatarReady={avatarReady}

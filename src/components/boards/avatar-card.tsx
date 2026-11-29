@@ -4,7 +4,7 @@ import { Clapperboard, Download, ExternalLink, Loader2, RotateCw, Wand2 } from "
 import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
+import { NativeSelect, Textarea } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { avatarDurationFor, lineTooLong, speechSeconds, wordCount } from "@/config/avatar";
 import type { LearningTag } from "@/config/learning-tags";
@@ -17,7 +17,7 @@ import { DirectionBox, Result, TakeNav, type ExampleImage } from "./beat-card";
 /** An avatar prompt shorter than this is not a written prompt yet (mirrors lib/boards-avatar). */
 export const MIN_AVATAR_PROMPT_CHARS = 200;
 
-export type ChunkPatch = Partial<Pick<AvatarChunk, "vo" | "duration" | "video_prompt">>;
+export type ChunkPatch = Partial<Pick<AvatarChunk, "vo" | "duration" | "video_prompt" | "model">>;
 
 /**
  * One chunk of the script in the Avatar tab: the line she speaks, the clip length, the talking-head prompt,
@@ -27,6 +27,9 @@ export function AvatarCard({
   chunk,
   index,
   model,
+  boardModel,
+  models,
+  clipCost,
   generation,
   animating,
   avatarReady,
@@ -43,7 +46,13 @@ export function AvatarCard({
 }: {
   chunk: AvatarChunk;
   index: number;
+  /** The model this chunk runs on: its own pick, else the board's. */
   model: ModelConfig;
+  boardModel: ModelConfig;
+  /** Avatar models the picker offers. */
+  models: ModelConfig[];
+  /** What a clip of this length costs on a given model at the board's quality, or null when unknown. */
+  clipCost: (model: ModelConfig, duration: number) => number | null;
   generation: ApiGeneration | null;
   animating: boolean;
   avatarReady: boolean;
@@ -71,6 +80,16 @@ export function AvatarCard({
   const hasPrompt = (chunk.video_prompt?.trim().length ?? 0) >= MIN_AVATAR_PROMPT_CHARS;
   const busy = animating || generation?.status === "queued" || generation?.status === "processing";
   const takes = chunk.generation_ids ?? [];
+  const nameOf = (m: ModelConfig) => (m.tier ? `${m.name} ${m.tier}` : m.name);
+  /** Picker label: the model, the lengths it offers, and what this chunk's clip would cost on it. */
+  const optionLabel = (m: ModelConfig) => {
+    const ds = m.options.durations ?? [];
+    const d = chunk.duration && ds.includes(chunk.duration) ? chunk.duration : avatarDurationFor(chunk.vo, ds);
+    const cost = clipCost(m, d);
+    const range = ds.length > 5 ? `${Math.min(...ds)}–${Math.max(...ds)}s` : ds.map((x) => `${x}s`).join("/");
+    return `${nameOf(m)} · ${range}${cost != null ? ` · ${formatUsd(cost)} for ${d}s` : ""}`;
+  };
+  const thisCost = clipCost(model, duration);
 
   async function submitReprompt(direction: string, _attach: boolean, examples: ExampleImage[], _addToRefs: boolean, fresh: boolean) {
     setReprompting(true);
@@ -101,6 +120,19 @@ export function AvatarCard({
           <div>
             <label className="mb-1 block text-[10px] font-medium uppercase tracking-[0.08em] text-cream-2">Line she speaks</label>
             <Textarea value={chunk.vo} readOnly={!canEdit} onChange={(e) => onPatch({ vo: e.target.value })} rows={2} className="font-sans text-[13px]" />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="text-[10px] uppercase tracking-[0.08em] text-muted">Model</label>
+            <NativeSelect value={chunk.model ?? ""} disabled={!canEdit} onChange={(e) => onPatch({ model: e.target.value || null })} className="max-w-[420px] text-[12px]" title="The avatar model for this chunk only. Pick a different one when the line needs a length the board's model doesn't offer.">
+              <option value="">Board default · {optionLabel(boardModel)}</option>
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {optionLabel(m)}
+                </option>
+              ))}
+            </NativeSelect>
+            {thisCost != null ? <span className="text-[11px] text-muted">this clip: about <span className="text-cream">{formatUsd(thisCost)}</span></span> : null}
           </div>
 
           {durations.length ? (

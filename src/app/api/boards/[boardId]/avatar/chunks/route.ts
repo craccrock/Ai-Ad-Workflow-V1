@@ -26,6 +26,7 @@ const putSchema = z.object({
         id: z.string().uuid(),
         vo: z.string().max(2000),
         duration: z.number().int().min(1).max(60).nullable(),
+        model: z.string().max(80).nullable().optional(),
         video_prompt: z.string().max(6000).nullable(),
       }),
     )
@@ -46,7 +47,7 @@ export async function PUT(request: Request, ctx: RouteContext<"/api/boards/[boar
     await Promise.all(
       parsed.data.chunks
         .filter((c) => existing.has(c.id))
-        .map((c, position) => admin.from("avatar_chunks").update({ vo: c.vo, duration: c.duration, video_prompt: c.video_prompt, position }).eq("id", c.id).eq("board_id", boardId)),
+        .map((c, position) => admin.from("avatar_chunks").update({ vo: c.vo, duration: c.duration, video_prompt: c.video_prompt, position, ...(c.model !== undefined ? { model: c.model } : {}) }).eq("id", c.id).eq("board_id", boardId)),
     );
     await admin.from("boards").update({ updated_at: new Date().toISOString() }).eq("id", boardId);
     return Response.json({ chunks: await loadAvatarChunks(boardId) });

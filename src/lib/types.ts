@@ -307,6 +307,8 @@ export type AvatarChunk = {
   vo: string;
   /** Clip length in seconds; null = auto from the word count. */
   duration: number | null;
+  /** This chunk's own avatar model; null = the board's avatar model. */
+  model?: string | null;
   video_prompt: string | null;
   generation_id: string | null;
   generation_ids: string[];

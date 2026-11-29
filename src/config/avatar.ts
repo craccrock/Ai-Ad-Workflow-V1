@@ -5,8 +5,8 @@
 
 /** Models that generate speech natively from an image + a line of dialogue, in the order the picker shows them. */
 export const AVATAR_MODEL_IDS = [
-  "gemini-omni-1.2-flash", // the default: any whole second from 3 to 15, per-second pricing, native voice
-  "gemini-omni-1.1-flash", // 4/6/8/10 s only, flat price per clip
+  "gemini-omni-1.1-flash", // the default: 4/6/8/10 s, flat price per clip, native voice
+  "gemini-omni-1.2-flash", // any whole second from 3 to 15, per-second pricing, native voice
   "seedance-2.5", // for later — Seedance takes a different prompt shape (see board-avatar-prompt.ts notes); 5–30 s
   "seedance-2",
   "seedance-2-fast",

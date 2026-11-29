@@ -1,6 +1,6 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
-import { AVATAR_SYLLABLES_PER_SECOND, avatarDurationFor, DEFAULT_AVATAR_MODEL, packParagraph, speechSeconds, wordCount } from "@/config/avatar";
+import { AVATAR_MODEL_IDS, AVATAR_SYLLABLES_PER_SECOND, avatarDurationFor, DEFAULT_AVATAR_MODEL, packParagraph, speechSeconds, wordCount } from "@/config/avatar";
 import { getModel } from "@/config/models.config";
 import { HttpError } from "@/lib/auth";
 import { approvedExamplesBlock } from "@/lib/approved-examples";
@@ -20,8 +20,9 @@ export function avatarStillUrl(full: Pick<BoardWithBeats, "avatar_media_id" | "m
 }
 
 /** Effective clip settings for a chunk: its length override (else the shortest clip that fits), the board's model and quality. */
-export function avatarSettingsFor(board: Board, chunk: Pick<AvatarChunk, "vo" | "duration">): { model: string; duration: number; resolution?: string } {
-  const modelId = avatarModelFor(board);
+export function avatarSettingsFor(board: Board, chunk: Pick<AvatarChunk, "vo" | "duration" | "model">): { model: string; duration: number; resolution?: string } {
+  // A chunk can carry its own model (picked on its card); anything unknown falls back to the board's.
+  const modelId = chunk.model && (AVATAR_MODEL_IDS as readonly string[]).includes(chunk.model) && getModel(chunk.model) ? chunk.model : avatarModelFor(board);
   const o = getModel(modelId)?.options;
   const durations = o?.durations;
   let duration = chunk.duration && (!durations || durations.includes(chunk.duration)) ? chunk.duration : avatarDurationFor(chunk.vo, durations);
