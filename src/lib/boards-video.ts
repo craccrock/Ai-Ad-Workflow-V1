@@ -29,11 +29,34 @@ type VideoBrainOutput = { beats?: { id?: string; video_prompt?: string }[] };
 export const MIN_VIDEO_PROMPT_CHARS = 200;
 export const hasVideoPrompt = (b: Pick<Beat, "video_prompt">) => (b.video_prompt?.trim().length ?? 0) >= MIN_VIDEO_PROMPT_CHARS;
 
+/** Beats per writer. A whole board in one call ran past the 300 s request limit, so the beats are shared out. */
+const VIDEO_BEATS_PER_WRITER = 6;
+
 /**
- * Writes (or rewrites) video prompts for the given beats in one Claude call. `direction` is an optional
- * editor note applied to every beat in the batch (single-beat "reprompt" passes one beat + its direction).
+ * Writes (or rewrites) video prompts for the given beats. `direction` is an optional editor note applied to every
+ * beat (single-beat "reprompt" passes one beat + its direction). More than a handful of beats are split between
+ * several Claude calls running at once; each saves its own prompts, so one slow or failed writer loses only its share.
  */
-export async function writeVideoPrompts(board: Board, subject: Subject | null, beats: Beat[], direction?: string, stills: Record<string, string> = {}, exampleUrls: string[] = [], fresh = false): Promise<{ prompts: Record<string, string>; usage: { input: number; output: number } }> {
+export async function writeVideoPrompts(board: Board, subject: Subject | null, beats: Beat[], direction?: string, stills: Record<string, string> = {}, exampleUrls: string[] = [], fresh = false): Promise<{ prompts: Record<string, string>; usage: { input: number; output: number }; failed: number }> {
+  if (!beats.length) throw new HttpError(400, "No beats to write video prompts for");
+  const groups: Beat[][] = [];
+  for (let i = 0; i < beats.length; i += VIDEO_BEATS_PER_WRITER) groups.push(beats.slice(i, i + VIDEO_BEATS_PER_WRITER));
+  const settled = await Promise.allSettled(groups.map((g) => writeVideoBatch(board, subject, g, direction, stills, exampleUrls, fresh)));
+  const prompts: Record<string, string> = {};
+  const usage = { input: 0, output: 0 };
+  let firstError: unknown = null;
+  for (const r of settled) {
+    if (r.status === "fulfilled") {
+      Object.assign(prompts, r.value.prompts);
+      usage.input += r.value.usage.input;
+      usage.output += r.value.usage.output;
+    } else firstError ??= r.reason;
+  }
+  if (!Object.keys(prompts).length) throw firstError ?? new HttpError(502, "The brain returned no video prompts");
+  return { prompts, usage, failed: beats.length - Object.keys(prompts).length };
+}
+
+async function writeVideoBatch(board: Board, subject: Subject | null, beats: Beat[], direction?: string, stills: Record<string, string> = {}, exampleUrls: string[] = [], fresh = false): Promise<{ prompts: Record<string, string>; usage: { input: number; output: number } }> {
   if (!process.env.ANTHROPIC_API_KEY) throw new HttpError(503, "ANTHROPIC_API_KEY is not set — add it to the environment to write video prompts");
   if (!beats.length) throw new HttpError(400, "No beats to write video prompts for");
 
@@ -61,12 +84,11 @@ export async function writeVideoPrompts(board: Board, subject: Subject | null, b
 
   // Attach each beat's starter image so the motion is written from what is actually in frame.
   const content: Anthropic.ContentBlockParam[] = [];
-  for (const b of beats) {
-    const url = stills[b.id];
-    if (!url) continue;
-    const block = await imageBlockFromUrl(url);
+  const stillBlocks = await Promise.all(beats.map((b) => (stills[b.id] ? imageBlockFromUrl(stills[b.id]) : null)));
+  beats.forEach((b, i) => {
+    const block = stillBlocks[i];
     if (block) content.push({ type: "text", text: `Starter image for beat ${b.id}:` }, block);
-  }
+  });
   let n = 0;
   for (const url of exampleUrls) {
     const block = await imageBlockFromUrl(url);

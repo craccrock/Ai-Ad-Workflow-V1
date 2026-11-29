@@ -141,6 +141,36 @@ export async function writeAvatarPrompts(
   targets: AvatarChunk[],
   avatarUrl: string,
   opts: { direction?: string; exampleUrls?: string[]; fresh?: boolean } = {},
+): Promise<{ prompts: Record<string, string>; usage: { input: number; output: number }; failed: number }> {
+  if (!targets.length) throw new HttpError(400, "No chunks to write prompts for");
+  // Shared between several Claude calls running at once, so a long script finishes inside one request; each call
+  // saves its own prompts, and every call still sees the neighbouring lines of its chunks.
+  const groups: AvatarChunk[][] = [];
+  for (let i = 0; i < targets.length; i += AVATAR_CHUNKS_PER_WRITER) groups.push(targets.slice(i, i + AVATAR_CHUNKS_PER_WRITER));
+  const settled = await Promise.allSettled(groups.map((g) => writeAvatarBatch(board, subject, allChunks, g, avatarUrl, opts)));
+  const prompts: Record<string, string> = {};
+  const usage = { input: 0, output: 0 };
+  let firstError: unknown = null;
+  for (const r of settled) {
+    if (r.status === "fulfilled") {
+      Object.assign(prompts, r.value.prompts);
+      usage.input += r.value.usage.input;
+      usage.output += r.value.usage.output;
+    } else firstError ??= r.reason;
+  }
+  if (!Object.keys(prompts).length) throw firstError ?? new HttpError(502, "Claude returned no avatar prompts");
+  return { prompts, usage, failed: targets.length - Object.keys(prompts).length };
+}
+
+const AVATAR_CHUNKS_PER_WRITER = 5;
+
+async function writeAvatarBatch(
+  board: Board,
+  subject: Subject | null,
+  allChunks: AvatarChunk[],
+  targets: AvatarChunk[],
+  avatarUrl: string,
+  opts: { direction?: string; exampleUrls?: string[]; fresh?: boolean } = {},
 ): Promise<{ prompts: Record<string, string>; usage: { input: number; output: number } }> {
   if (!targets.length) throw new HttpError(400, "No chunks to write prompts for");
   const settings = await getSettings();

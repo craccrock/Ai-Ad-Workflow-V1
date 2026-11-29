@@ -497,9 +497,11 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
     try {
       const res = await api<{ prompts: Record<string, string>; usage: { input: number; output: number } }>(`/api/boards/${initial.id}/video-prompts`, { method: "POST", json: { mode } });
       setBeats((cur) => cur.map((b) => (res.prompts[b.id] ? { ...b, video_prompt: res.prompts[b.id] } : b)));
-      toast.success(`Video prompts ready for ${Object.keys(res.prompts).length} beat${Object.keys(res.prompts).length === 1 ? "" : "s"}`, { description: `${res.usage.output.toLocaleString()} tokens` });
+      const written = Object.keys(res.prompts).length;
+      const missing = targets.length - written;
+      toast.success(`Video prompts ready for ${written} beat${written === 1 ? "" : "s"}`, { description: missing > 0 ? `${missing} could not be written this time. Press Write video prompts again to fill them in.` : `${res.usage.output.toLocaleString()} tokens` });
     } catch (e) {
-      toast.error("Couldn't write video prompts", { description: e instanceof Error ? e.message : String(e) });
+      toast.error("Couldn't write video prompts", { description: e instanceof Error && /504/.test(e.message) ? "The server ran out of time (5 minutes). Refresh the page: prompts that finished are saved. Then press Write video prompts again for the rest." : e instanceof Error ? e.message : String(e) });
     } finally {
       setWritingVideo(false);
     }
