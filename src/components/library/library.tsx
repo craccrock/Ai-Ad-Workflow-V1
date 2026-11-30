@@ -42,6 +42,16 @@ export function Library({ profile }: { profile: Profile }) {
   useEffect(() => {
     loadCollections().catch(() => {});
   }, [loadCollections]);
+  // The collection last picked on this computer stays picked, so new uploads are scanned and filed without choosing it each time.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        const saved = window.localStorage.getItem("library-collection");
+        if (saved) setCollection(saved);
+      } catch {}
+    }, 0);
+    return () => clearTimeout(t);
+  }, []);
   const [cards, setCards] = useState<CardStatus | null>(null);
   const [describing, setDescribing] = useState(false);
   const [busyCard, setBusyCard] = useState(false);
@@ -202,6 +212,10 @@ export function Library({ profile }: { profile: Profile }) {
             }
             setLoading(true);
             setCollection(v);
+            try {
+              if (v) window.localStorage.setItem("library-collection", v);
+              else window.localStorage.removeItem("library-collection");
+            } catch {}
           }}
         >
           <option value="">Everything</option>
