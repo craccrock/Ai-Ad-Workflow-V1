@@ -839,8 +839,8 @@ export function BeatCard({
                 onSubmit={submitVideoReprompt}
               />
 
-              <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
-                <div>
+              <div className="mt-2 flex flex-wrap items-start gap-x-3 gap-y-2">
+                <div className="min-w-[280px] flex-1">
                   <label className="mb-1 block text-[10px] uppercase tracking-[0.08em] text-muted">Model</label>
                   <NativeSelect value={beat.video_model ?? ""} disabled={!canEdit} onChange={(e) => onPatch({ video_model: e.target.value || null, video_duration: null, video_resolution: null })} className="text-[12px]">
                     <option value="">Board default · {defaultVideoModel ? videoOptionLabel(defaultVideoModel, videoDefaults.duration, videoDefaults.resolution) : videoDefaults.model}</option>

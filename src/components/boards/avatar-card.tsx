@@ -124,7 +124,7 @@ export function AvatarCard({
 
           <div className="flex flex-wrap items-center gap-3">
             <label className="text-[10px] uppercase tracking-[0.08em] text-muted">Model</label>
-            <NativeSelect value={chunk.model ?? ""} disabled={!canEdit} onChange={(e) => onPatch({ model: e.target.value || null })} className="max-w-[420px] text-[12px]" title="The avatar model for this chunk only. Pick a different one when the line needs a length the board's model doesn't offer.">
+            <NativeSelect value={chunk.model ?? ""} disabled={!canEdit} onChange={(e) => onPatch({ model: e.target.value || null })} className="w-auto min-w-[320px] max-w-full flex-1 text-[12px]" title="The avatar model for this chunk only. Pick a different one when the line needs a length the board's model doesn't offer.">
               <option value="">Board default · {optionLabel(boardModel)}</option>
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
