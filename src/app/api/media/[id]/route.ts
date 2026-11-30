@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { handleRoute, HttpError, requireActor } from "@/lib/auth";
-import { describeMedia } from "@/lib/library-cards";
+import { describeMedia, fileIntoCollection, renumberCollection } from "@/lib/library-cards";
 import { removeStorageObject } from "@/lib/storage";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Media } from "@/lib/types";
@@ -21,6 +21,8 @@ const patchSchema = z.object({
   rating: z.union([z.literal(-1), z.literal(0), z.literal(1)]).optional(),
   /** Have Claude look at the image again and rewrite its card. */
   describe: z.boolean().optional(),
+  /** File this image into a library collection: Claude looks at it, then it is put in "<collection> - <shot type>" with a descriptive name. */
+  collection: z.string().trim().min(1).max(60).optional(),
 });
 
 /** PATCH /api/media/:id — rate a library image for the AI, or have its card rewritten. Any team member. */
@@ -38,6 +40,12 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/media/[id]
     if (parsed.data.describe) {
       if (media.type !== "image") throw new HttpError(422, "Only images get a card");
       await describeMedia(media);
+    }
+    if (parsed.data.collection) {
+      if (media.type !== "image") throw new HttpError(422, "Only images can be filed into a collection");
+      const card = media.card && !media.card.failed && media.card.category ? media.card : await describeMedia(media);
+      await fileIntoCollection(media, card, parsed.data.collection);
+      await renumberCollection(parsed.data.collection);
     }
     const { data: fresh } = await admin.from("media").select("*").eq("id", id).single();
     return Response.json(fresh);

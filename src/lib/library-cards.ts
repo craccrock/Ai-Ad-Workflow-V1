@@ -9,6 +9,9 @@ import { imageBlockFromUrl } from "@/lib/vision";
 /** Folder that thumbs-upped takes and takes from finished ads are copied into. */
 export const WINNERS_FOLDER = "Winners";
 
+/** Shot types an imported image is filed under. Fixed, so 70 images sort into the same few folders every time. */
+export const CATEGORIES = ["Talking head", "Problem close-up", "Living with the problem", "Doctor or clinic", "Old treatments", "Product", "Applying the product", "Result", "Anatomy or mechanism", "Lifestyle", "Other"] as const;
+
 const STYLES = ["ugc_real", "anatomy", "clay", "animated", "product", "other"] as const;
 const USES = ["pose", "setting", "as_is"] as const;
 
@@ -23,6 +26,7 @@ Return ONLY a JSON object, no prose and no code fence:
   "quality": <integer 1-5 for how good a REFERENCE this is: 5 = sharp, well lit, clean composition, one clear action; 3 = usable but soft, cluttered or awkwardly cropped; 1 = blurry, heavy compression, watermarks, captions or UI burned in, or otherwise poor>,
   "use_as": [<any of "pose" (the body position, action or camera angle is worth copying with a different person), "setting" (the room or location is worth copying), "as_is" (it can go into an ad unchanged because no specific person's face identifies it, such as anatomy, mechanism, product, or hands and backs only)>],
   "good_for": "<max 25 words: the kinds of script moments this fits, e.g. 'doctor freezing a spot', 'frustration at the mirror', 'keratin building under the skin'>",
+  "category": "<exactly one of: ${CATEGORIES.join(" | ")}. Talking head = a person speaking to camera. Problem close-up = the symptom itself in close view. Living with the problem = a person coping with, hiding or frustrated by it. Old treatments = remedies that came before the product. Result = the after state or relief.>",
   "issues": "<max 20 words: anything that makes it a risky reference, such as burned-in captions or subtitles, a watermark, another brand's product or logo, a recognisable face, low resolution, a duplicate look; or 'none'>"
 }`;
 
@@ -49,6 +53,7 @@ function normalizeCard(raw: Record<string, unknown>, model: string): LibraryCard
     use_as: use,
     good_for: str(raw.good_for, 220),
     issues: str(raw.issues, 200) || "none",
+    category: (CATEGORIES as readonly string[]).includes(String(raw.category)) ? String(raw.category) : "Other",
     model,
     at: new Date().toISOString(),
   };
@@ -104,6 +109,46 @@ export async function describePending(limit = 8): Promise<{ described: number; f
   return { described, failed };
 }
 
+const clean = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
+
+/**
+ * Files a described image inside a collection: folder "<collection> - <shot type>", and a filename that says what it
+ * shows. The trailing number is assigned by renumberCollection.
+ */
+export async function fileIntoCollection(media: Pick<Media, "id">, card: LibraryCard, collection: string): Promise<{ folder: string; filename: string }> {
+  const folder = `${clean(collection)} - ${card.category ?? "Other"}`;
+  const words = clean(card.summary).replace(/[.,;]+$/g, "").split(" ").slice(0, 9).join(" ");
+  const filename = `${card.category ?? "Other"} - ${words || "image"}`;
+  const { error } = await createAdminClient().from("media").update({ folder, filename, collection: clean(collection) }).eq("id", media.id);
+  if (error) throw new Error(error.message);
+  return { folder, filename };
+}
+
+/** Gives every filed image in a collection a running number within its folder ("… - 01", "… - 02"), oldest first. */
+export async function renumberCollection(collection: string): Promise<void> {
+  const admin = createAdminClient();
+  const { data } = await admin.from("media").select("id, folder, filename, created_at").eq("collection", clean(collection)).eq("type", "image").not("folder", "is", null).order("created_at", { ascending: true }).limit(3000);
+  const counts = new Map<string, number>();
+  const updates: { id: string; filename: string }[] = [];
+  for (const m of (data ?? []) as Pick<Media, "id" | "folder" | "filename">[]) {
+    const n = (counts.get(m.folder ?? "") ?? 0) + 1;
+    counts.set(m.folder ?? "", n);
+    const next = `${m.filename.replace(/ - \d{2,3}$/, "")} - ${String(n).padStart(2, "0")}`;
+    if (next !== m.filename) updates.push({ id: m.id, filename: next });
+  }
+  await Promise.all(updates.map((u) => admin.from("media").update({ filename: u.filename }).eq("id", u.id)));
+}
+
+/** Collections in use, with how many reference images each holds. */
+export async function listCollections(): Promise<{ name: string; images: number }[]> {
+  const { data } = await createAdminClient().from("media").select("collection").not("collection", "is", null).eq("type", "image").limit(5000);
+  const counts = new Map<string, number>();
+  for (const m of (data ?? []) as { collection: string }[]) counts.set(m.collection, (counts.get(m.collection) ?? 0) + 1);
+  const { data: boards } = await createAdminClient().from("boards").select("collection").not("collection", "is", null);
+  for (const b of (boards ?? []) as { collection: string }[]) if (!counts.has(b.collection)) counts.set(b.collection, 0);
+  return [...counts.entries()].map(([name, images]) => ({ name, images })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** One line of the splitter's LIBRARY_INDEX: the key it must write back, then what the image actually shows. */
 export function libraryLine(m: Media): string {
   const key = `${m.folder} / ${m.filename}`;
@@ -130,7 +175,7 @@ export const LIBRARY_LEGEND =
  * Copies an approved take into the library's Winners folder (its own file, so retention never deletes it), stars it
  * and has Claude write its card. Safe to call twice for the same take. Returns null when the take has no image left.
  */
-export async function promoteWinner(input: { userId: string; generationId: string; label?: string | null; prompt?: string | null; boardId?: string | null; reason: "thumbs_up" | "final_cut" }): Promise<Media | null> {
+export async function promoteWinner(input: { userId: string; generationId: string; label?: string | null; prompt?: string | null; boardId?: string | null; reason: "thumbs_up" | "final_cut" | "board_import"; collection?: string | null }): Promise<Media | null> {
   const admin = createAdminClient();
   const { data: existing } = await admin.from("media").select("*").eq("source_generation_id", input.generationId).maybeSingle();
   if (existing) {
@@ -165,7 +210,8 @@ export async function promoteWinner(input: { userId: string; generationId: strin
       file_size_bytes: body.byteLength,
       metadata: { mime_type: mime, prompt: (input.prompt ?? (gen.prompt as string | null) ?? "").slice(0, 4000), model: gen.model_display_name, board_id: input.boardId ?? null, reason: input.reason },
       folder: WINNERS_FOLDER,
-      tags: ["winner", input.reason],
+      collection: input.collection ? clean(input.collection) : null,
+      tags: [input.reason === "board_import" ? "board" : "winner", input.reason],
       // Only an explicit thumbs-up stars it; a take that merely made a cut is offered like any other asset.
       rating: input.reason === "thumbs_up" ? 1 : 0,
       source_generation_id: input.generationId,
@@ -176,6 +222,8 @@ export async function promoteWinner(input: { userId: string; generationId: strin
   const media = data as Media;
   try {
     media.card = await describeMedia(media);
+    // In a collection, the image is filed by what it shows rather than left in the catch-all Winners folder.
+    if (input.collection) Object.assign(media, await fileIntoCollection(media, media.card, input.collection));
   } catch {
     // Left without a card; the Library's "Describe" pass picks it up.
   }

@@ -10,6 +10,8 @@ const listSchema = z.object({
   source: z.enum(["uploads", "generated", "winners", "starred", "hidden"]).optional(),
   /** Imported B-roll folder name, e.g. "Cryo therapy treatment". */
   folder: z.string().max(200).optional(),
+  /** Library collection (product or ad angle), e.g. "Blepharitis". */
+  collection: z.string().max(60).optional(),
   /** Case-insensitive match on filename, folder or tags. */
   q: z.string().max(200).optional(),
   page: z.coerce.number().int().min(1).default(1),
@@ -35,6 +37,7 @@ export async function GET(request: Request) {
     if (q.source === "starred") query = query.eq("rating", 1);
     if (q.source === "hidden") query = query.eq("rating", -1);
     if (q.folder) query = query.eq("folder", q.folder);
+    if (q.collection) query = query.eq("collection", q.collection);
     if (q.q?.trim()) {
       const needle = q.q.trim().replace(/[%_,]/g, " ");
       query = query.or(`filename.ilike.%${needle}%,folder.ilike.%${needle}%,tags.cs.{${needle.toLowerCase()}}`);

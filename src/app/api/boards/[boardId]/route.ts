@@ -26,6 +26,7 @@ const patchSchema = z.object({
   avatar_media_id: z.string().uuid().nullable().optional(),
   avatar_model: z.string().min(1).optional(),
   avatar_resolution: z.string().min(2).nullable().optional(),
+  collection: z.string().trim().min(1).max(60).nullable().optional(),
 });
 
 /** PATCH /api/boards/:id — any of title, script, subject_id, model, aspect_ratio, resolution. */

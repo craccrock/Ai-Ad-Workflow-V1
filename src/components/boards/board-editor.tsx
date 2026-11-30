@@ -18,6 +18,7 @@ import { AvatarCard, MIN_AVATAR_PROMPT_CHARS, type ChunkPatch } from "./avatar-c
 import { BeatCard, clipCost, fetchGeneration, videoModels, videoOptionLabel, type BeatPatch } from "./beat-card";
 import { CaptionsPanel } from "./captions-panel";
 import { CostBreakdown } from "./cost-breakdown";
+import { LibraryCollection } from "./library-collection";
 import { BusyBar, StatusStrip, StripLegend, type StripItem, type StripState } from "./progress";
 import { EditNotes } from "./edit-notes";
 import { RefSlot } from "./ref-slot";
@@ -273,7 +274,7 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
     [scheduleSave],
   );
 
-  async function patchBoard(patch: Partial<Pick<BoardWithBeats, "title" | "script" | "subject_id" | "model" | "aspect_ratio" | "resolution" | "video_model" | "video_duration" | "video_resolution" | "avatar_media_id" | "avatar_model" | "avatar_resolution">>) {
+  async function patchBoard(patch: Partial<Pick<BoardWithBeats, "title" | "script" | "subject_id" | "model" | "aspect_ratio" | "resolution" | "video_model" | "video_duration" | "video_resolution" | "avatar_media_id" | "avatar_model" | "avatar_resolution" | "collection">>) {
     setBoard((b) => ({ ...b, ...patch }));
     try {
       await api(`/api/boards/${initial.id}`, { method: "PATCH", json: patch });
@@ -902,6 +903,8 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
           ) : null}
           {board.brain_output?.subject_lock ? <p className="mt-2 line-clamp-3 text-[11px] leading-snug text-muted" title={board.brain_output.subject_lock}>Brain&apos;s subject: {board.brain_output.subject_lock}</p> : null}
         </div>
+
+        <LibraryCollection boardId={initial.id} value={board.collection ?? null} canEdit={canEdit} refreshKey={Object.keys(gens).length} onChange={(collection) => patchBoard({ collection })} />
 
         <SubjectPicker
           value={subject}

@@ -40,7 +40,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/boards/[boa
       await Promise.all(
         Array.from({ length: Math.min(4, queue.length) }, async () => {
           for (let b = queue.shift(); b; b = queue.shift()) {
-            await promoteWinner({ userId: actor.profile.id, generationId: b.generation_id!, label: b.vo, prompt: b.image_prompt, boardId: board.id, reason: "final_cut" }).catch((e) => console.error("promoteWinner", e));
+            await promoteWinner({ userId: actor.profile.id, generationId: b.generation_id!, label: b.vo, prompt: b.image_prompt, boardId: board.id, reason: "final_cut", collection: board.collection }).catch((e) => console.error("promoteWinner", e));
           }
         }),
       );

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { Badge, UserAvatar } from "@/components/ui/misc";
 import { Menu, MenuItem } from "@/components/ui/menu";
+import { NativeSelect } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
 import { api, downloadFile, type ApiMedia, type Paginated } from "@/lib/client-api";
 import { ImageThumb, VideoThumb } from "@/components/ui/thumb";
@@ -34,6 +35,13 @@ export function Library({ profile }: { profile: Profile }) {
   const [dragging, setDragging] = useState(false);
   const [selected, setSelected] = useState<ApiMedia | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  // Collections: one per product or ad angle. Picking one filters the grid, and uploads are filed into it.
+  const [collections, setCollections] = useState<{ name: string; images: number }[]>([]);
+  const [collection, setCollection] = useState("");
+  const loadCollections = useCallback(() => api<{ collections: { name: string; images: number }[] }>("/api/library/collections").then((r) => setCollections(r.collections)), []);
+  useEffect(() => {
+    loadCollections().catch(() => {});
+  }, [loadCollections]);
   const [cards, setCards] = useState<CardStatus | null>(null);
   const [describing, setDescribing] = useState(false);
   const [busyCard, setBusyCard] = useState(false);
@@ -60,7 +68,7 @@ export function Library({ profile }: { profile: Profile }) {
         left = res.remaining;
       }
       toast.success("Library described", { description: failures ? `${failures} image${failures === 1 ? "" : "s"} could not be read and were marked low quality.` : "Every image now has a card the splitter reads." });
-      void load(type, source, 1);
+      void load(type, source, 1, collection);
     } catch (e) {
       toast.error("The describe pass stopped", { description: `${e instanceof Error ? e.message : String(e)} Press the button again to continue where it left off.` });
     } finally {
@@ -83,8 +91,9 @@ export function Library({ profile }: { profile: Profile }) {
     }
   }
 
-  const load = useCallback(async (t: TypeFilter, s: SourceFilter, p: number) => {
+  const load = useCallback(async (t: TypeFilter, s: SourceFilter, p: number, c = "") => {
     const qs = new URLSearchParams({ page: String(p), limit: "48" });
+    if (c) qs.set("collection", c);
     if (t !== "all") qs.set("type", t);
     if (s !== "all") qs.set("source", s);
     try {
@@ -100,18 +109,27 @@ export function Library({ profile }: { profile: Profile }) {
   }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => void load(type, source, 1), 0);
+    const t = setTimeout(() => void load(type, source, 1, collection), 0);
     return () => clearTimeout(t);
-  }, [type, source, load]);
+  }, [type, source, collection, load]);
 
   async function upload(files: FileList | File[]) {
     const list = Array.from(files);
     setUploading((n) => n + list.length);
     for (const file of list) {
       try {
-        const media = await uploadMedia(file, profile.id);
-        setItems((prev) => [{ ...media, user: { id: profile.id, display_name: profile.display_name, avatar_url: profile.avatar_url, is_bot: false } }, ...prev]);
-        toast.success("Media uploaded", { description: file.name });
+        let media = await uploadMedia(file, profile.id);
+        // With a collection picked, an uploaded image becomes a reference: Claude looks at it and it is filed by what it shows.
+        if (collection && media.type === "image") {
+          try {
+            media = { ...media, ...(await api<ApiMedia>(`/api/media/${media.id}`, { method: "PATCH", json: { collection } })) };
+          } catch (e) {
+            toast.error("Uploaded, but couldn't file it into the collection", { description: `${file.name}: ${e instanceof Error ? e.message : String(e)}` });
+          }
+        }
+        const filed = media;
+        setItems((prev) => [{ ...filed, user: { id: profile.id, display_name: profile.display_name, avatar_url: profile.avatar_url, is_bot: false } }, ...prev]);
+        toast.success(collection && filed.folder ? `Filed under ${filed.folder}` : "Media uploaded", { description: collection && filed.folder ? filed.filename : file.name });
       } catch (e) {
         toast.error("Upload failed", { description: `${file.name}: ${e instanceof Error ? e.message : String(e)}` });
       } finally {
@@ -169,6 +187,34 @@ export function Library({ profile }: { profile: Profile }) {
             e.target.value = "";
           }}
         />
+      </div>
+
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <span className="text-[10px] uppercase tracking-[0.08em] text-muted">Collection</span>
+        <NativeSelect
+          value={collection}
+          className="w-auto min-w-[240px]"
+          onChange={(e) => {
+            let v = e.target.value;
+            if (v === "__new__") {
+              v = window.prompt("Name the new collection (the product or ad angle, e.g. Blepharitis):")?.trim() ?? "";
+              if (v && !collections.some((c) => c.name === v)) setCollections((cur) => [...cur, { name: v, images: 0 }]);
+            }
+            setLoading(true);
+            setCollection(v);
+          }}
+        >
+          <option value="">Everything</option>
+          {collections.map((c) => (
+            <option key={c.name} value={c.name}>
+              {c.name} · {c.images} image{c.images === 1 ? "" : "s"}
+            </option>
+          ))}
+          <option value="__new__">+ New collection…</option>
+        </NativeSelect>
+        <span className="text-[11px] text-muted">
+          {collection ? `Images you upload now are filed into "${collection}": Claude looks at each one (one vision call per image), sorts it into a folder and names it.` : "Pick a collection to see one product's references, or to upload new references into it."}
+        </span>
       </div>
 
       <div className="mb-6 flex flex-wrap items-center gap-4">
@@ -277,7 +323,7 @@ export function Library({ profile }: { profile: Profile }) {
         <div className="mt-8 flex justify-center">
           <Button variant="underline" onClick={() => {
               setLoading(true);
-              void load(type, source, page + 1);
+              void load(type, source, page + 1, collection);
             }} disabled={loading}>
             {loading ? "Loading…" : "Load more"}
           </Button>

@@ -108,6 +108,8 @@ export type LibraryCard = {
   use_as: ("pose" | "setting" | "as_is")[];
   good_for: string;
   issues: string;
+  /** Shot type, from a fixed list; names the folder an imported image is filed under. */
+  category?: string;
   model: string;
   at: string;
   /** Set when the image could not be described. */
@@ -128,6 +130,8 @@ export type Media = {
   folder?: string | null;
   tags?: string[];
   source_path?: string | null;
+  /** The product or ad angle this reference belongs to (e.g. "Blepharitis"); a board only sees its own collection. */
+  collection?: string | null;
   card?: LibraryCard | null;
   /** 1 = starred (offered to the AI first), -1 = never offered to the AI, 0 = unrated. */
   rating?: number;
@@ -197,6 +201,8 @@ export type Board = {
   id: string;
   user_id: string;
   title: string;
+  /** Library collection this board draws references from and saves winners into; null = the whole library. */
+  collection?: string | null;
   script: string;
   subject_id: string | null;
   model: string;

@@ -68,8 +68,11 @@ export async function loadSubject(id: string): Promise<Subject | null> {
  * One line per library asset for the brain: the "Category / filename" key it writes back, then the vision card.
  * Assets the editor hid are left out; starred ones come first, then the best-scored.
  */
-export async function libraryIndex(): Promise<{ lines: string[]; byKey: Map<string, Media> }> {
-  const { data } = await createAdminClient().from("media").select("*").not("folder", "is", null).eq("type", "image").gte("rating", 0).order("folder").order("filename").limit(2000);
+export async function libraryIndex(collection?: string | null): Promise<{ lines: string[]; byKey: Map<string, Media> }> {
+  // A board with a collection only sees references made for that product; without one it sees the whole library.
+  let query = createAdminClient().from("media").select("*").not("folder", "is", null).eq("type", "image").gte("rating", 0);
+  if (collection) query = query.eq("collection", collection);
+  const { data } = await query.order("folder").order("filename").limit(2000);
   const byKey = new Map<string, Media>();
   const rows = ((data ?? []) as Media[]).sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || (b.card?.quality ?? 0) - (a.card?.quality ?? 0));
   const lines: string[] = rows.length ? [LIBRARY_LEGEND] : [];
@@ -157,7 +160,7 @@ export async function splitBoard(board: Board, subject: Subject | null, redo?: R
   if (!board.script.trim()) throw new HttpError(400, "Paste a script first");
 
   const settings = await getSettings();
-  const { lines, byKey } = await libraryIndex();
+  const { lines, byKey } = await libraryIndex(board.collection);
   const subjectLock = subject ? `${subject.name}: ${subject.base_prompt}`.trim() : "(none provided — describe the subject from the script and keep her consistent)";
   const system = settings.board_brain_prompt
     .replace("{{SUBJECT_LOCK}}", subjectLock)

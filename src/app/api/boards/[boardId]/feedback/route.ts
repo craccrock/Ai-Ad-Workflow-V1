@@ -69,7 +69,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/boards/[boa
       // An approved starter image joins the library's Winners folder (starred, with a vision card), so later boards can reference it.
       if (v.target_type === "beat_image") {
         const label = String(row.vo ?? "").trim();
-        after(() => promoteWinner({ userId: actor.profile.id, generationId: v.generation_id, label, prompt: snap.prompt, boardId: board.id, reason: "thumbs_up" }).catch((e) => console.error("promoteWinner", e)));
+        after(() => promoteWinner({ userId: actor.profile.id, generationId: v.generation_id, label, prompt: snap.prompt, boardId: board.id, reason: "thumbs_up", collection: board.collection }).catch((e) => console.error("promoteWinner", e)));
       }
       return Response.json({ ok: true, approved: true });
     }
