@@ -42,7 +42,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/boards/[boa
     const run = async (onProgress?: (p: SplitProgress) => void) => {
       const { usage } = await splitBoard(board, subject, redo, onProgress);
       let remembered = false;
-      if (direction && parsed.data.remember) {
+      if (direction && parsed.data.remember && actor.isAdmin) {
         const current = (await getSettings()).image_prompt_rules.trim();
         const line = `- ${direction.replace(/\s+/g, " ")}`;
         if (!current.includes(line)) await setSettings({ image_prompt_rules: (current ? `${current}\n${line}` : line).slice(-20000) }, actor.profile.id);

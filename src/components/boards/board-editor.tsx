@@ -895,10 +895,12 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
                 placeholder="What was wrong with all of it and what you want instead. Claude throws out every prompt on this board and rewrites them all with this as its top instruction."
                 className="font-sans text-[12px]"
               />
-              <label className="mt-1.5 flex cursor-pointer items-start gap-2 text-[11px] text-cream-2">
-                <input type="checkbox" className="mt-0.5" checked={redoRemember} onChange={(e) => setRedoRemember(e.target.checked)} />
-                <span>Remember this for every future board and reprompt</span>
-              </label>
+              {profile.role === "admin" ? (
+                <label className="mt-1.5 flex cursor-pointer items-start gap-2 text-[11px] text-cream-2">
+                  <input type="checkbox" className="mt-0.5" checked={redoRemember} onChange={(e) => setRedoRemember(e.target.checked)} />
+                  <span>Remember this for every future board and reprompt</span>
+                </label>
+              ) : null}
             </div>
           ) : null}
           {board.brain_output?.subject_lock ? <p className="mt-2 line-clamp-3 text-[11px] leading-snug text-muted" title={board.brain_output.subject_lock}>Brain&apos;s subject: {board.brain_output.subject_lock}</p> : null}

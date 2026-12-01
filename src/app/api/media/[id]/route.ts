@@ -25,10 +25,10 @@ const patchSchema = z.object({
   collection: z.string().trim().min(1).max(60).optional(),
 });
 
-/** PATCH /api/media/:id — rate a library image for the AI, or have its card rewritten. Any team member. */
+/** PATCH /api/media/:id — rate a library image for the AI, have its card rewritten, or file it into a collection. Its uploader or an admin. */
 export async function PATCH(request: Request, ctx: RouteContext<"/api/media/[id]">) {
   return handleRoute(async () => {
-    await requireActor(request);
+    const actor = await requireActor(request);
     const { id } = await ctx.params;
     const parsed = patchSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new HttpError(400, "Invalid body", parsed.error.issues);
@@ -36,6 +36,7 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/media/[id]
     const { data } = await admin.from("media").select("*").eq("id", id).maybeSingle();
     const media = data as Media | null;
     if (!media) throw new HttpError(404, "Media not found");
+    if (!actor.isAdmin && media.user_id !== actor.profile.id) throw new HttpError(403, "Only the person who added this image or an admin can change how the AI uses it");
     if (parsed.data.rating != null) await admin.from("media").update({ rating: parsed.data.rating }).eq("id", id);
     if (parsed.data.describe) {
       if (media.type !== "image") throw new HttpError(422, "Only images get a card");
