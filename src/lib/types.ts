@@ -110,6 +110,8 @@ export type LibraryCard = {
   issues: string;
   /** Shot type, from a fixed list; names the folder an imported image is filed under. */
   category?: string;
+  /** 3D illustrations only: the main organ or body part shown ("bladder", "prostate"), which names their folder. */
+  organ?: string;
   model: string;
   at: string;
   /** Set when the image could not be described. */

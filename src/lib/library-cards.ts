@@ -10,7 +10,7 @@ import { imageBlockFromUrl } from "@/lib/vision";
 export const WINNERS_FOLDER = "Winners";
 
 /** Shot types an imported image is filed under. Fixed, so 70 images sort into the same few folders every time. */
-export const CATEGORIES = ["Talking head", "Problem close-up", "Living with the problem", "Doctor or clinic", "Old treatments", "Product", "Applying the product", "Result", "Anatomy or mechanism", "Lifestyle", "Other"] as const;
+export const CATEGORIES = ["Talking head", "Problem close-up", "Living with the problem", "Doctor or clinic", "Old treatments", "Product", "Applying the product", "Result", "3D illustrations", "Lifestyle", "Other"] as const;
 
 const STYLES = ["ugc_real", "anatomy", "clay", "animated", "product", "other"] as const;
 const USES = ["pose", "setting", "as_is"] as const;
@@ -26,7 +26,8 @@ Return ONLY a JSON object, no prose and no code fence:
   "quality": <integer 1-5 for how good a REFERENCE this is: 5 = sharp, well lit, clean composition, one clear action; 3 = usable but soft, cluttered or awkwardly cropped; 1 = blurry, heavy compression, watermarks, captions or UI burned in, or otherwise poor>,
   "use_as": [<any of "pose" (the body position, action or camera angle is worth copying with a different person), "setting" (the room or location is worth copying), "as_is" (it can go into an ad unchanged because no specific person's face identifies it, such as anatomy, mechanism, product, or hands and backs only)>],
   "good_for": "<max 25 words: the kinds of script moments this fits, e.g. 'doctor freezing a spot', 'frustration at the mirror', 'keratin building under the skin'>",
-  "category": "<exactly one of: ${CATEGORIES.join(" | ")}. Talking head = a person speaking to camera. Problem close-up = the symptom itself in close view. Living with the problem = a person coping with, hiding or frustrated by it. Old treatments = remedies that came before the product. Result = the after state or relief.>",
+  "category": "<exactly one of: ${CATEGORIES.join(" | ")}. Talking head = a person speaking to camera. Problem close-up = the symptom itself in close view. Living with the problem = a person coping with, hiding or frustrated by it. Old treatments = remedies that came before the product. Result = the after state or relief. 3D illustrations = any 3D medical render, anatomical cross-section, diagram, or mechanism or metaphor render (including clay and animated ones), whatever it depicts.>",
+  "organ": "<only when category is 3D illustrations: the ONE main organ or body part shown, a single lowercase English word such as bladder, prostate, urethra, kidney, eyelid, skin, follicle. If the image shows a bladder at all, answer bladder. Use an empty string for every other category and for metaphor renders with no anatomy.>",
   "issues": "<max 20 words: anything that makes it a risky reference, such as burned-in captions or subtitles, a watermark, another brand's product or logo, a recognisable face, low resolution, a duplicate look; or 'none'>"
 }`;
 
@@ -54,6 +55,7 @@ function normalizeCard(raw: Record<string, unknown>, model: string): LibraryCard
     good_for: str(raw.good_for, 220),
     issues: str(raw.issues, 200) || "none",
     category: (CATEGORIES as readonly string[]).includes(String(raw.category)) ? String(raw.category) : "Other",
+    organ: raw.category === "3D illustrations" ? String(raw.organ ?? "").toLowerCase().replace(/[^a-z ]/g, "").trim().split(" ")[0].slice(0, 20) : "",
     model,
     at: new Date().toISOString(),
   };
@@ -116,9 +118,11 @@ const clean = (s: string) => s.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " 
  * shows. The trailing number is assigned by renumberCollection.
  */
 export async function fileIntoCollection(media: Pick<Media, "id">, card: LibraryCard, collection: string): Promise<{ folder: string; filename: string }> {
-  const folder = `${clean(collection)} - ${card.category ?? "Other"}`;
+  // 3D renders are filed by what they show ("Prostate - 3D bladder illustrations"), so one organ's set can be pulled up together.
+  const shotType = card.category === "3D illustrations" && card.organ ? `3D ${card.organ} illustrations` : (card.category ?? "Other");
+  const folder = `${clean(collection)} - ${shotType}`;
   const words = clean(card.summary).replace(/[.,;]+$/g, "").split(" ").slice(0, 9).join(" ");
-  const filename = `${card.category ?? "Other"} - ${words || "image"}`;
+  const filename = `${shotType} - ${words || "image"}`;
   const { error } = await createAdminClient().from("media").update({ folder, filename, collection: clean(collection) }).eq("id", media.id);
   if (error) throw new Error(error.message);
   return { folder, filename };
