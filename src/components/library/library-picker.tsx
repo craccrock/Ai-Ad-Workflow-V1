@@ -11,14 +11,28 @@ import type { MediaType } from "@/lib/types";
 
 export type Folder = { folder: string; count: number };
 
-/** Loads the imported B-roll folders once; shared by the picker and the library page. */
-export function useFolders() {
+// One request per page load, shared by every picker on it. A board mounts a picker for each reference slot, so
+// fetching per picker meant hundreds of identical requests every time a board opened.
+let foldersRequest: Promise<Folder[]> | null = null;
+const loadFolders = () =>
+  (foldersRequest ??= api<{ data: Folder[] }>("/api/media/folders")
+    .then((r) => r.data)
+    .catch(() => {
+      foldersRequest = null;
+      return [] as Folder[];
+    }));
+
+/** The imported B-roll folders, loaded once per page and only when `enabled` (a picker that was never opened asks for nothing). */
+export function useFolders(enabled = true) {
   const [folders, setFolders] = useState<Folder[]>([]);
   useEffect(() => {
-    api<{ data: Folder[] }>("/api/media/folders")
-      .then((r) => setFolders(r.data))
-      .catch(() => setFolders([]));
-  }, []);
+    if (!enabled) return;
+    let live = true;
+    void loadFolders().then((f) => live && setFolders(f));
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
   return folders;
 }
 
@@ -27,7 +41,7 @@ export function LibraryPicker({ type, open, onOpenChange, onPick, title }: { typ
   const [items, setItems] = useState<ApiMedia[] | null>(null);
   const [folder, setFolder] = useState("");
   const [q, setQ] = useState("");
-  const folders = useFolders();
+  const folders = useFolders(open);
 
   useEffect(() => {
     if (!open) return;

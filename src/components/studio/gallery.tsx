@@ -153,15 +153,16 @@ export const Gallery = forwardRef<
     let stopped = false;
     const tick = async () => {
       const inflight = itemsRef.current.filter(isInFlight).slice(0, 12);
+      // One request for all of them; it returns the fresh rows.
+      const fresh = inflight.length ? await api<{ generations: ApiGeneration[] }>("/api/generations/status", { method: "POST", json: { ids: inflight.map((g) => g.id) } }).then((r) => new Map(r.generations.map((g) => [g.id, g]))).catch(() => new Map<string, ApiGeneration>()) : new Map<string, ApiGeneration>();
       await Promise.all(
         inflight.map(async (g) => {
           try {
-            const s = await api<{ status: ApiGeneration["status"]; retries?: number }>(`/api/generate/${g.id}/status`);
-            // Refetch the full row when the status moves or Kie was retried (so the card can say so).
-            if (s.status === g.status && (s.retries ?? 0) === retriesOf(g).length) return;
-            const full = await api<ApiGeneration>(`/api/generate/${g.id}`);
+            const full = fresh.get(g.id);
+            // Update the card when the status moves or Kie was retried (so the card can say so).
+            if (!full || (full.status === g.status && retriesOf(full).length === retriesOf(g).length)) return;
             if (stopped) return;
-            setItems((prev) => prev.map((p) => (p.id === g.id ? full : p)));
+            setItems((prev) => prev.map((p) => (p.id === g.id ? { ...full, user: p.user } : p)));
             if (full.user_id === currentUser.id) {
               if (full.status === "completed") toast.success("Generation complete", { description: full.model_display_name });
               if (full.status === "failed") {

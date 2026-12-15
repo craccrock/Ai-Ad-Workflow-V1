@@ -27,7 +27,7 @@ import { SubjectPicker } from "./subject-picker";
 /** Talking-head models, in the order the Avatar tab offers them. */
 const avatarModels = AVATAR_MODEL_IDS.map((id) => getModel(id)).filter((m): m is NonNullable<typeof m> => Boolean(m));
 
-const POLL_MS = 3000;
+const POLL_MS = 4000;
 const SAVE_DEBOUNCE_MS = 800;
 const isInFlight = (g?: ApiGeneration | null) => g?.status === "queued" || g?.status === "processing";
 
@@ -412,25 +412,33 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
     gensRef.current = gens;
   }, [gens]);
   const hasInflight = Object.values(gens).some(isInFlight);
+  // Changes only when everything in flight has finished, so the cost and library panels reload once per run, not once per job.
+  const [settledCount, setSettledCount] = useState(0);
+  useEffect(() => {
+    if (hasInflight) return;
+    const t = setTimeout(() => setSettledCount(Object.values(gensRef.current).filter((g) => g.status === "completed").length), 1500);
+    return () => clearTimeout(t);
+  }, [hasInflight, gens]);
   useEffect(() => {
     if (!hasInflight) return;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const tick = async () => {
+      // One request covers every job in flight (60 per request), and it returns the fresh rows.
       const inflight = Object.values(gensRef.current).filter(isInFlight);
-      await Promise.all(
-        inflight.map(async (g) => {
-          try {
-            const s = await api<{ status: ApiGeneration["status"] }>(`/api/generate/${g.id}/status`);
-            if (s.status !== g.status) {
-              const full = await api<ApiGeneration>(`/api/generate/${g.id}`);
-              setGens((cur) => ({ ...cur, [g.id]: full }));
-            }
-          } catch {
-            /* transient; next tick retries */
+      for (let i = 0; i < inflight.length; i += 60) {
+        try {
+          const res = await api<{ generations: ApiGeneration[] }>("/api/generations/status", { method: "POST", json: { ids: inflight.slice(i, i + 60).map((g) => g.id) } });
+          const moved = res.generations.filter((g) => gensRef.current[g.id]?.status !== g.status);
+          if (moved.length) {
+            // Keep the ref current too: waitFor reads it between renders.
+            gensRef.current = { ...gensRef.current, ...Object.fromEntries(moved.map((g) => [g.id, g])) };
+            setGens((cur) => ({ ...cur, ...Object.fromEntries(moved.map((g) => [g.id, g])) }));
           }
-        }),
-      );
+        } catch {
+          /* transient; next tick retries */
+        }
+      }
       if (!stopped) timer = setTimeout(tick, POLL_MS);
     };
     timer = setTimeout(tick, POLL_MS);
@@ -442,21 +450,15 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
 
   const waitFor = (genId: string) =>
     new Promise<void>((resolve) => {
-      const check = async () => {
+      // The poller above already checks every in-flight job; a batch run just watches what it has learned
+      // instead of asking the server about the same job a second time.
+      const check = () => {
         if (stopRef.current) return resolve();
-        try {
-          const s = await api<{ status: ApiGeneration["status"] }>(`/api/generate/${genId}/status`);
-          if (s.status === "completed" || s.status === "failed") {
-            const full = await api<ApiGeneration>(`/api/generate/${genId}`);
-            setGens((cur) => ({ ...cur, [genId]: full }));
-            return resolve();
-          }
-        } catch {
-          /* retry */
-        }
-        setTimeout(check, POLL_MS);
+        const status = gensRef.current[genId]?.status;
+        if (status === "completed" || status === "failed") return resolve();
+        setTimeout(check, 1000);
       };
-      setTimeout(check, POLL_MS);
+      setTimeout(check, 1000);
     });
 
   const reprompt = useCallback(
@@ -906,7 +908,7 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
           {board.brain_output?.subject_lock ? <p className="mt-2 line-clamp-3 text-[11px] leading-snug text-muted" title={board.brain_output.subject_lock}>Brain&apos;s subject: {board.brain_output.subject_lock}</p> : null}
         </div>
 
-        <LibraryCollection boardId={initial.id} value={board.collection ?? null} canEdit={canEdit} refreshKey={Object.keys(gens).length} onChange={(collection) => patchBoard({ collection })} />
+        <LibraryCollection boardId={initial.id} value={board.collection ?? null} canEdit={canEdit} refreshKey={settledCount} onChange={(collection) => patchBoard({ collection })} />
 
         <SubjectPicker
           value={subject}
@@ -993,7 +995,7 @@ export function BoardEditor({ initial, profile, concurrency }: { initial: BoardW
             ]}
           />
           <div className="ml-auto">
-            <CostBreakdown boardId={initial.id} refreshKey={Object.keys(gens).length} />
+            <CostBreakdown boardId={initial.id} refreshKey={settledCount} />
           </div>
           {(() => {
             const s = tab === "avatar" ? chunkSave : saveState;
