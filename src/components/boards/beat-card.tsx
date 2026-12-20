@@ -18,6 +18,7 @@ import { describeFailure, describeInFlight } from "@/lib/job-status";
 import type { Beat, Media, Subject } from "@/lib/types";
 import { ACCEPT, uploadMedia } from "@/lib/upload";
 import { cn, formatUsd } from "@/lib/utils";
+import { jumpToast } from "./jump-toast";
 import { RefSlot } from "./ref-slot";
 
 export type BeatPatch = Partial<Pick<Beat, "role" | "vo" | "image_prompt" | "video_prompt" | "video_model" | "video_duration" | "video_resolution" | "use_subject_lock" | "pose_media_id" | "setting_media_id" | "extra_media_ids" | "negative_prompt" | "shot_type" | "style" | "overlay_enabled" | "overlay_in" | "overlay_max">>;
@@ -615,7 +616,7 @@ export function BeatCard({
       }
       setRepromptOpen(false);
       setPromptOpen(true);
-      toast.success("Reprompt ready!", { duration: r.diagnosis ? 8000 : 1500, description: r.diagnosis ? `Claude saw: ${r.diagnosis}` : undefined });
+      jumpToast("Reprompt ready!", { elementId: `beat-${beat.id}-reroll`, where: `beat ${index + 1}`, description: r.diagnosis ? `Claude saw: ${r.diagnosis}` : undefined });
     } catch (e) {
       toast.error("Reprompt failed", { description: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -628,7 +629,7 @@ export function BeatCard({
       await onRepromptVideo(direction, attach, examples.map((e) => e.url), fresh);
       setVideoRepromptOpen(false);
       setVideoPromptOpen(true);
-      toast.success("Video prompt ready!", { duration: 1500 });
+      jumpToast("Video prompt ready!", { elementId: `beat-${beat.id}-reanimate`, where: `beat ${index + 1}` });
     } catch (e) {
       toast.error("Reprompt failed", { description: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -901,7 +902,7 @@ export function BeatCard({
           </div>
           <TakeNav takes={takes} current={generation?.id ?? null} onShow={onShowGeneration} onDelete={canEdit && !busy ? onDeleteTake : undefined} onThumbsDown={canEdit ? (id, tag, note) => onFeedback("image", id, tag, note) : undefined} onThumbsUp={canEdit ? (id, on) => onApprove("image", id, on) : undefined} approved={approved} label="take" />
           {broll ? (
-            <Button variant={generation?.status === "completed" ? "outline" : "gold"} size="sm" disabled={!canEdit || busy || !beat.image_prompt.trim()} onClick={onGenerate}>
+            <Button id={`beat-${beat.id}-reroll`} className="scroll-mt-24" variant={generation?.status === "completed" ? "outline" : "gold"} size="sm" disabled={!canEdit || busy || !beat.image_prompt.trim()} onClick={onGenerate}>
               {busy ? <Loader2 className="animate-spin" /> : generation ? <RotateCw /> : <Sparkles />}
               {busy ? "Generating…" : generation ? "Re-roll" : "Generate"}
             </Button>
@@ -954,6 +955,7 @@ export function BeatCard({
                 size="sm"
                 disabled={!canEdit || videoBusy || !stillReady || !beat.video_prompt?.trim()}
                 title={!stillReady ? "Generate a starter image first" : !beat.video_prompt?.trim() ? "Write a video prompt first" : undefined}
+                id={`beat-${beat.id}-reanimate`}
                 onClick={onAnimate}
               >
                 {videoBusy ? <Loader2 className="animate-spin" /> : videoGeneration ? <RotateCw /> : <Clapperboard />}

@@ -13,6 +13,7 @@ import { downloadFile, type ApiGeneration } from "@/lib/client-api";
 import type { AvatarChunk } from "@/lib/types";
 import { cn, formatUsd } from "@/lib/utils";
 import { DirectionBox, Result, TakeNav, type ExampleImage } from "./beat-card";
+import { jumpToast } from "./jump-toast";
 
 /** An avatar prompt shorter than this is not a written prompt yet (mirrors lib/boards-avatar). */
 export const MIN_AVATAR_PROMPT_CHARS = 200;
@@ -97,7 +98,7 @@ export function AvatarCard({
       await onReprompt(direction, examples.map((e) => e.url), fresh);
       setRepromptOpen(false);
       setPromptOpen(true);
-      toast.success("Avatar prompt ready!", { duration: 1500 });
+      jumpToast("Avatar prompt ready!", { elementId: `chunk-${chunk.id}-reroll`, where: `chunk ${index + 1}` });
     } catch (e) {
       toast.error("Reprompt failed", { description: e instanceof Error ? e.message : String(e) });
     } finally {
@@ -207,6 +208,7 @@ export function AvatarCard({
             size="sm"
             disabled={!canEdit || busy || !avatarReady || !hasPrompt || tooLong}
             title={!avatarReady ? "Add an avatar still first" : !hasPrompt ? "Write the avatar prompt first" : tooLong ? "Line too long for one clip" : undefined}
+            id={`chunk-${chunk.id}-reroll`}
             onClick={onAnimate}
           >
             {busy ? <Loader2 className="animate-spin" /> : generation ? <RotateCw /> : <Clapperboard />}
